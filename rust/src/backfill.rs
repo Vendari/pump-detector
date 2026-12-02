@@ -5,10 +5,12 @@
 //! - Binance `GET fapi.binance.com/fapi/v1/klines` and Aster (same API) `GET
 //!   fapi.asterdex.com/fapi/v1/klines`: oldest first, up to 1500, quote
 //!   volume at index 7. An unknown symbol is HTTP 400 with code -1121.
-//! - Gate `GET api.gateio.ws/api/v4/futures/usdt/candlesticks` on
-//!   `mark_<CONTRACT>` (our Gate price is the mark price): oldest first, up
-//!   to 2000, no volume, only the latest 10000 points of any interval. An
-//!   unknown contract is HTTP 400 `CONTRACT_NOT_FOUND`.
+//! - Gate `GET api.gateio.ws/api/v4/futures/usdt/candlesticks` on the
+//!   contract itself (trades, like our live Gate price; the `mark_<CONTRACT>`
+//!   series follows the index and can sit far from where a new contract
+//!   trades): oldest first, up to 2000, quote volume in `sum`, only the
+//!   latest 10000 points of any interval. An unknown contract is HTTP 400
+//!   `CONTRACT_NOT_FOUND`.
 //! - Bybit `GET api.bybit.com/v5/market/kline?category=linear`: newest first,
 //!   up to 1000, turnover (quote volume) at index 6. An unknown symbol is
 //!   retCode 10001; an unsupported interval answers an empty list.
@@ -371,7 +373,7 @@ async fn request(
         Venue::Gate => http
             .get("https://api.gateio.ws/api/v4/futures/usdt/candlesticks")
             .query(&[
-                ("contract", format!("mark_{symbol}")),
+                ("contract", symbol.to_string()),
                 ("interval", interval.to_string()),
                 ("from", start.to_string()),
                 ("to", end.to_string()),
@@ -557,7 +559,7 @@ fn parse_gate(status: u16, body: &str) -> Result<Vec<RawCandle>, String> {
                 r.get("h"),
                 r.get("l"),
                 r.get("c"),
-                0.0,
+                num(r.get("sum")).unwrap_or(0.0),
             )
         })
         .collect())
@@ -734,13 +736,12 @@ mod tests {
     }
 
     #[test]
-    fn parses_gate_mark() {
-        let body = r#"[{"o":"83654.9","v":0,"t":1791964920,"c":"83683.83","l":"83654.9","h":"83692.3","sum":"0"},{"o":"83684.7","v":0,"t":1791964980,"c":"83738.47","l":"83684.7","h":"83742.2","sum":"0"}]"#;
+    fn parses_gate() {
+        // RITUAL_USDT trades, 2026-12-02 09:14 and 09:15 UTC.
+        let body = r#"[{"o":"0.374","v":3844,"t":1796202840,"c":"0.3144","l":"0.3","h":"0.374","sum":"12763.5"},{"o":"0.3144","v":0,"t":1796202900,"c":"0.3144","l":"0.3144","h":"0.3144","sum":"0"}]"#;
         let got = parse_gate(200, body).unwrap();
-        assert_eq!(
-            got[0],
-            rc(1791964920, 83654.9, 83692.3, 83654.9, 83683.83, 0.0)
-        );
+        assert_eq!(got[0], rc(1796202840, 0.374, 0.374, 0.3, 0.3144, 12763.5));
+        assert_eq!(got[1].volume, 0.0);
         assert_eq!(got.len(), 2);
         assert_eq!(
             parse_gate(400, r#"{"label":"CONTRACT_NOT_FOUND"}"#).unwrap(),

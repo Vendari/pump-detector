@@ -24,7 +24,10 @@ pub const NAME: &str = "gate_futures";
 const WS_URL: &str = "wss://fx-ws.gateio.ws/v4/ws/usdt";
 const REST_CONTRACTS: &str = "https://api.gateio.ws/api/v4/futures/usdt/contracts";
 const BATCH: usize = 80;
-const REFRESH: Duration = Duration::from_secs(15 * 60);
+/// How often new contracts are picked up. Gate often opens a contract minutes
+/// before an exchange announces the listing it trades on, and every minute
+/// without it is a minute of charts drawn from another market.
+const REFRESH: Duration = Duration::from_secs(60);
 
 /// BTC_USDT -> BTCUSDT.
 pub fn symbol_of(contract: &str) -> String {
